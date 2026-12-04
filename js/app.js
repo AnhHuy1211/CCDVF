@@ -15,6 +15,7 @@ let state = {
   timerSeconds: 0,
   timerInterval: null,
   examQuestions: [],
+  answerOrder: {},
   examStarted: false,
 };
 
@@ -42,6 +43,7 @@ function saveState() {
     answerFilter: state.answerFilter,
     timerSeconds: state.timerSeconds,
     examQuestions: state.examQuestions,
+    answerOrder: state.answerOrder,
     examStarted: state.examStarted,
   };
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(toSave)); } catch(e) {}
@@ -67,9 +69,41 @@ function clearState() {
   state.timerSeconds = 0;
   state.examStarted = false;
   state.examQuestions = [];
+  state.answerOrder = {};
 }
 
 // ─── Active questions ─────────────────────────────────────────────────────────
+function shuffleIndices(length) {
+  const indices = Array.from({ length }, (_, i) => i);
+  for (let i = indices.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [indices[i], indices[j]] = [indices[j], indices[i]];
+  }
+  return indices;
+}
+
+function ensureAnswerOrders(questions) {
+  if (state.mode !== 'exam') return;
+  state.answerOrder = state.answerOrder || {};
+  let changed = false;
+  questions.forEach(q => {
+    const order = state.answerOrder[q.id];
+    const isValid = Array.isArray(order) &&
+      order.length === q.options.length &&
+      new Set(order).size === q.options.length &&
+      order.every(index => Number.isInteger(index) && index >= 0 && index < q.options.length);
+    if (!isValid) {
+      state.answerOrder[q.id] = shuffleIndices(q.options.length);
+      changed = true;
+    }
+  });
+  if (changed) saveState();
+}
+
+function getOptionOrder(q) {
+  return state.mode === 'exam' ? state.answerOrder[q.id] : q.options.map((_, i) => i);
+}
+
 function getActiveQuestions() {
   if (state.mode === 'exam') {
     if (!state.examQuestions || state.examQuestions.length !== EXAM_Q_COUNT) {
@@ -195,6 +229,7 @@ function render() {
   container.innerHTML = '';
 
   const activeQs = getActiveQuestions();
+  ensureAnswerOrders(activeQs);
   const sections = {};
   activeQs.forEach(q => {
     if (!sections[q.section]) sections[q.section] = [];
@@ -270,18 +305,18 @@ function buildCard(q, num) {
 }
 
 function buildSingleBody(q) {
-  const opts = q.options.map((opt, i) =>
-    `<button class="option" id="opt-${q.id}-${i}" onclick="app.selectSingle(${q.id},${i})">
-      <span class="opt-letter">${letters[i]}</span><span>${opt}</span>
+  const opts = getOptionOrder(q).map((optionIndex, displayIndex) =>
+    `<button class="option" id="opt-${q.id}-${optionIndex}" onclick="app.selectSingle(${q.id},${optionIndex})">
+      <span class="opt-letter">${letters[displayIndex]}</span><span>${q.options[optionIndex]}</span>
     </button>`
   ).join('');
   return `<div class="options" id="opts-${q.id}">${opts}</div>`;
 }
 
 function buildMultiBody(q) {
-  const opts = q.options.map((opt, i) =>
-    `<button class="option" id="opt-${q.id}-${i}" onclick="app.toggleMulti(${q.id},${i})">
-      <div class="check-box" id="chk-${q.id}-${i}"></div><span>${opt}</span>
+  const opts = getOptionOrder(q).map(optionIndex =>
+    `<button class="option" id="opt-${q.id}-${optionIndex}" onclick="app.toggleMulti(${q.id},${optionIndex})">
+      <div class="check-box" id="chk-${q.id}-${optionIndex}"></div><span>${q.options[optionIndex]}</span>
     </button>`
   ).join('');
   return `<div class="options" id="opts-${q.id}">${opts}</div>
@@ -680,6 +715,7 @@ function setMode(mode) {
   if (mode === 'exam') {
     const shuffled = [...QUESTIONS].sort(() => Math.random() - 0.5);
     state.examQuestions = shuffled.slice(0, EXAM_Q_COUNT).map(q => q.id);
+    ensureAnswerOrders(getActiveQuestions());
     state.examStarted = true;
     state.timerSeconds = 0;
   }
