@@ -87,6 +87,7 @@ function ensureAnswerOrders(questions) {
   state.answerOrder = state.answerOrder || {};
   let changed = false;
   questions.forEach(q => {
+    if (q.type === 'match') return;
     const order = state.answerOrder[q.id];
     const isValid = Array.isArray(order) &&
       order.length === q.options.length &&
